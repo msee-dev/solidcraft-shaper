@@ -8,6 +8,13 @@ cut files for the Shaper Origin. Not affiliated with Shaper Tools.
 1. In SolidCraft: **Preferences › Plugins › Install plugin…**, pick `shaper-origin.zip`, approve it.
 2. Export with **File › Export › Export Shaper Origin (.svg)…**.
 
+### One face of a body
+
+Select the flat face, open the export, and check that **Face** holds it. The file gets the face's
+own outline, with the holes and pockets that open into it at their real depths. **Outline** and
+**Outline depth** set how Origin cuts the outline, by default outside and through the whole body.
+**With a picked face › Whole part** exports the whole part from that side instead.
+
 Needs SolidCraft 0.77.0 or later. The plugin asks for no folders and no permissions.
 
 ## What it writes
@@ -32,6 +39,7 @@ Needs SolidCraft 0.77.0 or later. The plugin asks for no folders and no permissi
 - Pointed hole bottoms are cut flat, down to where the hole's wall ends.
 - Ellipses and free-form edges become short lines within the curve tolerance.
 - Sketch splines are refused for on-line cuts and guides.
+- Only flat faces can be picked; one face continuing another in the same plane is exported with it.
 - Picked faces and sketch curves work with one body at a time.
 
 Check cut types and depths on Origin or in Shaper Studio before cutting.

@@ -1,8 +1,8 @@
 {
   "id": "shaper-origin",
   "name": "Shaper Origin",
-  "version": "0.1.0",
-  "description": "Exports flat parts as SVG for the Shaper Origin: true arcs, cut types, cut depths, engraving and guide lines from sketches, and a custom anchor.",
+  "version": "0.2.0",
+  "description": "Exports a picked face or whole flat parts as SVG for the Shaper Origin: true arcs, cut types, cut depths, engraving and guide lines from sketches, and a custom anchor.",
   "min_host_version": "0.77.0",
   "capabilities": [
     "formats@0.2"
@@ -30,8 +30,8 @@
           "properties": {
             "face": {
               "type": "array",
-              "title": "Top face",
-              "description": "Optional: the flat face the router cuts into. Depths are measured from it.",
+              "title": "Face",
+              "description": "Optional: a flat face to export. The router cuts into it, and depths are measured from it.",
               "maxItems": 1,
               "x-solidcraft-selection": {
                 "version": 1,
@@ -39,6 +39,22 @@
                   "face"
                 ]
               }
+            },
+            "scope": {
+              "type": "string",
+              "title": "With a picked face",
+              "description": "Export the face's own outline with the holes and pockets in it, or the whole part seen from that side.",
+              "default": "face",
+              "oneOf": [
+                {
+                  "const": "face",
+                  "title": "Only this face"
+                },
+                {
+                  "const": "part",
+                  "title": "Whole part"
+                }
+              ]
             },
             "bodies": {
               "type": "array",
@@ -83,6 +99,39 @@
                   "title": "-X"
                 }
               ]
+            },
+            "outline_cut": {
+              "type": "string",
+              "title": "Outline",
+              "description": "How Origin cuts the outline.",
+              "default": "outside",
+              "oneOf": [
+                {
+                  "const": "outside",
+                  "title": "Outside"
+                },
+                {
+                  "const": "inside",
+                  "title": "Inside"
+                },
+                {
+                  "const": "online",
+                  "title": "On line"
+                },
+                {
+                  "const": "pocket",
+                  "title": "Pocket"
+                }
+              ]
+            },
+            "outline_depth": {
+              "type": "number",
+              "title": "Outline depth",
+              "description": "The depth of the outline and the through holes. 0: through the whole part.",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 1000,
+              "unit": "mm"
             },
             "pockets": {
               "type": "boolean",

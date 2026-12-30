@@ -126,6 +126,19 @@ fn export(o: &Value) -> Result<String, PluginError> {
         s => Some(direction(s).ok_or_else(|| invalid("side", format!("there is no side {s}")))?),
     };
     let face = list(&o["face"]).first();
+    let only_face = match o["scope"].as_str().unwrap_or("face") {
+        "face" => true,
+        "part" => false,
+        s => return Err(invalid("scope", format!("there is no choice {s}"))),
+    };
+    let outline = match o["outline_cut"].as_str().unwrap_or("outside") {
+        "outside" => Kind::Exterior,
+        "inside" => Kind::Interior,
+        "online" => Kind::Online,
+        "pocket" => Kind::Pocket,
+        c => return Err(invalid("outline_cut", format!("there is no cut type {c}"))),
+    };
+    let outline_depth = Some(number("outline_depth", 0.0, 0.0)?).filter(|d| *d > 0.0);
 
     let design = run("document.inspect", json!({"timeline": false}))?;
     let known: Vec<(&str, bool)> =
@@ -168,7 +181,7 @@ fn export(o: &Value) -> Result<String, PluginError> {
         control::progress(i as f32 / bodies.len() as f32, &format!("Reading {body}"));
         let (solid, faces) = read(body, tolerance, &components)?;
         let refuse = |e: &str| PluginError::Unsupported(format!("{body}: {e}"));
-        let (n, top) = if let Some(pick) = face {
+        let (n, top, picked) = if let Some(pick) = face {
             let f = faces
                 .iter()
                 .find(|f| f["index"].is_u64() && f["index"] == pick["index"])
@@ -176,12 +189,15 @@ fn export(o: &Value) -> Result<String, PluginError> {
             let (Some(n), Some(at)) = (v3(&f["plane_normal"]).and_then(normalize), v3(&f["point"])) else {
                 return Err(invalid("face", "pick a flat face"));
             };
-            (n, Some(dot(at, n)))
+            (n, Some(dot(at, n)), Some((at, f["area"].as_f64().unwrap_or(0.0))))
         } else {
-            (side.or_else(|| solid.auto_direction()).ok_or_else(|| refuse("it has no surface"))?, None)
+            (side.or_else(|| solid.auto_direction()).ok_or_else(|| refuse("it has no surface"))?, None, None)
         };
         let frame = Frame::new(n);
         let options = geom::Options {
+            face: picked.filter(|_| only_face).map(|(at, area)| geom::Face { at: frame.flat(at), area }),
+            outline,
+            outline_depth,
             top,
             pockets: o["pockets"].as_bool().unwrap_or(true),
             extend: o["extend_pockets"].as_bool().unwrap_or(true),

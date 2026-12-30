@@ -279,7 +279,19 @@ pub struct Part {
     pub warnings: Vec<String>,
 }
 
+/// One flat face, told by a point on it.
+pub struct Face {
+    pub at: P2,
+    pub area: f64,
+}
+
 pub struct Options {
+    /// Export this face, at the height `top`, instead of the whole part.
+    pub face: Option<Face>,
+    /// How the outline is cut: normally from outside.
+    pub outline: Kind,
+    /// The depth of the outline and the through holes. Default: through the part.
+    pub outline_depth: Option<f64>,
     /// The height of the stock's top along the cutting direction. Default: the highest flat face.
     pub top: Option<f64>,
     pub pockets: bool,
@@ -309,7 +321,7 @@ pub fn part(solid: &Solid, frame: &Frame, o: &Options) -> Result<Part, String> {
     }
 
     let mut warnings = Vec::new();
-    if heights().fold(f64::NEG_INFINITY, f64::max) > top + LEVEL {
+    if o.face.is_none() && heights().fold(f64::NEG_INFINITY, f64::max) > top + LEVEL {
         warnings.push("the part stands above the chosen face; what is above it is not cut".to_string());
     }
     if tris.iter().any(|t| dot(t.normal, n) < -SLOPE && t.height > bottom + LEVEL) {
@@ -344,13 +356,35 @@ pub fn part(solid: &Solid, frame: &Frame, o: &Options) -> Result<Part, String> {
     // Everything seen from above, whatever its height, is the part. What shows through is a hole.
     let facing: Vec<&Tri> = tris.iter().filter(|t| dot(t.normal, n) >= SLOPE).collect();
     let silhouette = union(solid.boundary(&facing, frame), tol);
-    let through = Some(thickness + o.through_extra);
-    let mut cuts: Vec<Cut> =
-        silhouette.iter().map(|s| Cut { kind: Kind::Exterior, depth: through, paths: vec![path(&s[0])] }).collect();
+    let through = Some(o.outline_depth.unwrap_or(thickness + o.through_extra));
+    let mut holes: Vec<Loop> = silhouette.iter().flat_map(|s| s[1..].iter().cloned().map(filled)).collect();
+    let mut outlines: Vec<Loop> = silhouette.into_iter().map(|mut s| s.swap_remove(0)).collect();
+    let mut raised: Vec<Loop> = Vec::new();
+    if let Some(face) = &o.face {
+        let level = flats.iter().find(|(h, _)| (h - top).abs() <= LEVEL).ok_or("the picked face is no longer there")?;
+        let shape = connected(&level.1)
+            .into_iter()
+            .find(|patch| patch.iter().any(|t| holds(&t.idx.map(|i| frame.flat(solid.positions[i as usize])), face.at)))
+            .ok_or("the picked face is no longer there")?;
+        let size: f64 = shape.iter().map(|t| t.area).sum();
+        if (size - face.area).abs() > 0.02 * size {
+            warnings.push("the picked face is exported together with the faces that continue it in the same plane".into());
+        }
+        let mut shape = union(solid.boundary(&shape, frame), tol);
+        // What rises from the face is no pocket: it leaves an opening in the face.
+        let above: Vec<&Tri> = facing.iter().copied().filter(|t| t.height > top + LEVEL).collect();
+        let above = union(solid.boundary(&above, frame), tol);
+        raised = shape.iter().flat_map(|s| s[1..].iter().cloned().map(filled)).filter(|l| overlaps(&vec![l.clone()], &above)).collect();
+        if !raised.is_empty() {
+            warnings.push(format!("{} raised area(s) on the picked face are cut out of it", raised.len()));
+        }
+        outlines = shape.iter_mut().map(|s| s.swap_remove(0)).collect();
+        holes = within(vec![holes], &outlines, tol).into_iter().map(|mut s| s.swap_remove(0)).collect();
+    }
+    let mut cuts: Vec<Cut> = outlines.iter().map(|l| Cut { kind: o.outline, depth: through, paths: vec![path(l)] }).collect();
     if cuts.is_empty() {
         return Err("no closed outline was found".into());
     }
-    let holes: Vec<Loop> = silhouette.iter().flat_map(|s| s[1..].iter().cloned()).collect();
 
     if o.pockets {
         // Shallow to deep, so the deeper cut shows on top of the shallower one it lies in.
@@ -359,18 +393,11 @@ pub fn part(solid: &Solid, frame: &Frame, o: &Options) -> Result<Part, String> {
             let own = union(floor.loops.clone(), tol);
             let region = if o.extend {
                 let below = floors[i..].iter().flat_map(|f| f.loops.iter().cloned());
-                // Hole loops run clockwise; turned around they fill the opening.
-                let open = holes.iter().map(|l| {
-                    let mut l = l.clone();
-                    if area(&l) < 0.0 {
-                        l.reverse();
-                    }
-                    l
-                });
-                union(below.chain(open).collect(), tol).into_iter().filter(|s| overlaps(s, &own)).collect()
+                union(below.chain(holes.iter().cloned()).collect(), tol).into_iter().filter(|s| overlaps(s, &own)).collect()
             } else {
                 own
             };
+            let region = if o.face.is_some() { within(region, &outlines, tol) } else { region };
             cuts.extend(region.iter().map(|s| Cut {
                 kind: Kind::Pocket,
                 depth: Some(top - floor.height),
@@ -378,11 +405,37 @@ pub fn part(solid: &Solid, frame: &Frame, o: &Options) -> Result<Part, String> {
             }));
         }
     }
-    cuts.extend(holes.iter().map(|l| Cut { kind: Kind::Interior, depth: through, paths: vec![path(l)] }));
+    cuts.extend(holes.iter().chain(&raised).map(|l| Cut { kind: Kind::Interior, depth: through, paths: vec![path(l)] }));
     Ok(Part { thickness, cuts, warnings })
 }
 
 fn overlaps(shape: &Vec<Loop>, own: &Region) -> bool {
     let common: Region = shape.overlay(own, OverlayRule::Intersect, FillRule::NonZero);
     common.iter().map(|s| s.iter().map(area).sum::<f64>().abs()).sum::<f64>() > 1e-3
+}
+
+/// The loop running counter-clockwise, so that a hole's loop fills the hole.
+fn filled(mut l: Loop) -> Loop {
+    if area(&l) < 0.0 {
+        l.reverse();
+    }
+    l
+}
+
+/// The part of `region` inside the outlines.
+fn within(region: Region, outlines: &[Loop], tol: f64) -> Region {
+    let outlines: Region = outlines.iter().map(|l| vec![l.clone()]).collect();
+    region
+        .into_iter()
+        .flat_map(|s| -> Region { s.overlay(&outlines, OverlayRule::Intersect, FillRule::NonZero) })
+        .filter(|s| !sliver(&s[0], tol))
+        .collect()
+}
+
+/// Whether the counter-clockwise triangle holds the point, its edge included.
+fn holds(t: &[P2; 3], p: P2) -> bool {
+    (0..3).all(|i| {
+        let (a, b) = (t[i], t[(i + 1) % 3]);
+        (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= -1e-4 * dist(a, b)
+    })
 }

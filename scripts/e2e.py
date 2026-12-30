@@ -179,6 +179,29 @@ def counterbore(svg):
     near(cuts(svg, "inside")[0][1][0][0], 25 * PI)
 
 
+def face_floor(svg):
+    # A pocket's floor on its own, for example to cut a matching recess elsewhere.
+    [(depth, [(area, _, _)])] = cuts(svg, "pocket")
+    assert depth == "4mm" and not cuts(svg, "outside") and not cuts(svg, "inside")
+    near(area, 1600)
+
+
+def face_edge(svg):
+    # The long edge of the panel between its rounded corners, not the whole panel seen from there.
+    [(depth, [(area, _, _)])] = cuts(svg, "outside")
+    assert depth == "120mm" and svg.get("width") == "180mm"
+    near(area, 180 * 18)
+
+
+def face_raised(svg):
+    # The pocket's floor round an island: the island leaves an opening.
+    [(depth, [(outer, _, _)])] = cuts(svg, "outside")
+    [(_, [(inner, _, _)])] = cuts(svg, "inside")
+    assert depth == "12mm" and not cuts(svg, "pocket")
+    near(outer, 6400)
+    near(inner, 400)
+
+
 def refused(*words):
     def check(error):
         assert isinstance(error, str) and all(w in error for w in words), error
@@ -196,16 +219,27 @@ def top_face(design, body, wanted):
 def main():
     floor = top_face("panel.sc", "Panel", lambda f: f["plane_normal"][2] > 0.9 and abs(f["point"][2] - 13) < 1e-6)
     side = top_face("side.sc", "Side", lambda f: f["plane_normal"][1] < -0.9)
+    up = lambda z: lambda f: f["plane_normal"][2] > 0.9 and abs(f["point"][2] - z) < 1e-6
+    top = top_face("panel.sc", "Panel", up(18))
+    deep = top_face("panel.sc", "Panel", up(8))
+    edge = top_face("panel.sc", "Panel", lambda f: f["plane_normal"][1] < -0.9 and abs(f["point"][1]) < 1e-6)
+    ring = top_face("counterbore.sc", "Plate", up(12))
+    round_wall = [{"type": "face", "body": "Panel", "index": 10, "point": [40, 90, 9]}]
     cases = [
         ("panel", "panel.sc", {}, panel),
         ("separate", "panel.sc", {"extend_pockets": False}, separate),
         ("sketches", "panel.sc", {"online": [curve(ENGRAVE, "l1")], "online_depth": 2.5, "guides": [curve(MARKS, "c1")],
                                   "anchor": "lower_left", "through_extra": 0.5}, sketches),
         ("one-curve", "panel.sc", {"online": [curve(ENGRAVE, "l1")], "whole_sketch": False}, one_curve),
-        ("lower-top", "panel.sc", {"face": floor}, lower_top),
+        ("lower-top", "panel.sc", {"face": floor, "scope": "part"}, lower_top),
         ("underside", "panel.sc", {"side": "-Z"}, underside),
         ("moved", "side.sc", {}, moved),
         ("moved-face", "side.sc", {"face": side}, moved_face),
+        ("face-top", "panel.sc", {"face": top}, panel),
+        ("face-floor", "panel.sc", {"face": deep, "outline_cut": "pocket", "outline_depth": 4}, face_floor),
+        ("face-edge", "panel.sc", {"face": edge}, face_edge),
+        ("face-raised", "counterbore.sc", {"face": ring}, face_raised),
+        ("face-round", "panel.sc", {"face": round_wall}, refused("flat face")),
         ("blind-side", "side.sc", {"bodies": ["Side"], "side": "+Y"}, blind_side),
         ("free-form", "ellipse.sc", {}, free_form),
         ("counterbore", "counterbore.sc", {}, counterbore),
@@ -219,7 +253,7 @@ def main():
             try:
                 check(result)
                 print("pass ", name)
-            except (AssertionError, ValueError, IndexError) as e:
+            except Exception as e:
                 failed += 1
                 print("FAIL ", name, repr(e)[:600])
     sys.exit(f"{failed} failed" if failed else 0)

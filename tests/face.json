@@ -1,0 +1,18 @@
+{
+  "entry": "svg",
+  "design": "panel.sc",
+  "params": {
+    "face": [
+      {
+        "type": "face",
+        "body": "Panel",
+        "index": 0,
+        "point": [
+          100,
+          110,
+          18
+        ]
+      }
+    ]
+  }
+}
