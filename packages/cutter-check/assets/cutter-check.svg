@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Cutter Check: a round cutter in a sharp corner</title>
-  <path d="M12 8 L12 52 L56 52" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-  <circle cx="30" cy="34" r="14" fill="#328bd3" stroke="#34465b" stroke-width="2"/>
-</svg>

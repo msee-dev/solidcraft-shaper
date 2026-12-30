@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end test: installs the built packages into scratch folders, runs them on the test designs
+"""End-to-end test: installs the built package into scratch folders, runs it on the test designs
 with solidcraft-cli, and checks the SVG and the drawn cutters against values worked out by hand.
 
 usage: scripts/e2e.py path/to/solidcraft-cli [folder to keep the SVG files in]
@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DESIGNS = ROOT / "tests/designs"
+DESIGNS = ROOT / "tests"
 SHAPER = "{http://www.shapertools.com/namespaces/shaper}"
 CLI = str(Path(sys.argv[1]).resolve())
 
@@ -49,25 +49,65 @@ def subpaths(d):
     return out
 
 
+def commands(script, tmp, *args):
+    """The replies to a command script, or the error text."""
+    out = tmp / "out.json"
+    run = subprocess.run(
+        [CLI, "--plugins-dir", str(tmp / "plugins"), "run", "-", *args, "--quiet", "--results", "--json-out", str(out)],
+        input=json.dumps(script), capture_output=True, text=True, timeout=60,
+    )
+    if run.returncode:
+        return run.stderr
+    replies = json.loads(out.read_text())
+    return replies if isinstance(replies, list) else replies["results"]
+
+
+def installed(tmp, *calls, folder=True):
+    """Steps that install the plugin into `tmp` with `tmp/exports` as its folder, then run it."""
+    (tmp / "exports").mkdir(exist_ok=True)
+    grant = {"name": "exports", "path": str(tmp / "exports"), "read": True, "write": True}
+    install = {"path": str(ROOT / "dist/shaper-origin.zip"), "replace": True, "approve": {"folders": [grant] if folder else []}}
+    if not (tmp / "approval").exists():
+        [plugin] = commands([{"command": "plugin.install", "params": install | {"dry_run": True}}], tmp)
+        (tmp / "approval").write_text(plugin["approval"])
+    run = {"path": str(tmp / "plugins/shaper-origin"), "approval": (tmp / "approval").read_text(), "entry": "export"}
+    return [{"command": "plugin.install", "params": install}, *({"command": "plugin.run", "params": run | c} for c in calls)]
+
+
 def export(name, design, options):
-    """The parsed SVG, or the error text of a refused export."""
+    """The parsed SVG, or the error text of a refused export, which must leave no file."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        script = [
-            {"command": "plugin.install", "params": {"path": str(ROOT / "dist/shaper-origin.zip"), "approve": {}}},
-            {"command": "file.export", "params": {"path": str(tmp / "out.svg"), "format": "shaper-origin.svg", "options": options}},
-        ]
-        (tmp / "script.json").write_text(json.dumps(script))
-        run = subprocess.run(
-            [CLI, "--plugins-dir", str(tmp / "plugins"), "run", str(tmp / "script.json"), "--in", str(DESIGNS / design), "--quiet"],
-            capture_output=True, text=True, timeout=60,
-        )
-        if run.returncode:
-            return run.stderr
-        text = (tmp / "out.svg").read_text()
+        replies = commands(installed(tmp, {"params": options}), tmp, "--in", str(DESIGNS / design))
+        files = list((tmp / "exports").iterdir())
+        if isinstance(replies, str):
+            assert not files, files
+            return replies
+        # Named after the design when no name is given.
+        assert [f.name for f in files] == [replies[-1]["result"]["file"]] == [Path(design).stem + ".svg"], files
+        text = files[0].read_text()
     if len(sys.argv) > 2:
         Path(sys.argv[2], f"{name}.svg").write_text(text)
     return ET.fromstring(text)
+
+
+def files(name, design, runs):
+    """The error text, if any, and the files there after these runs; "old.svg" is there before."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        steps = installed(tmp, *({"params": r} for r in runs), folder=name != "file-no-folder")
+        (tmp / "exports/old.svg").write_text("old")
+        replies = commands(steps, tmp, "--in", str(DESIGNS / design))
+        there = {f.name: f.read_text()[:5] for f in (tmp / "exports").iterdir()}
+        return replies if isinstance(replies, str) else "", there
+
+
+def left(error, there):
+    """A check for `files`."""
+    def check(found):
+        assert error in found[0] and bool(error) == bool(found[0]), found[0]
+        assert found[1] == there, found[1]
+    return check
 
 
 def cuts(svg, kind):
@@ -214,32 +254,18 @@ def marked(svg):
     assert svg.get("viewBox") == "0 0 200 120"
 
 
-def commands(script, plugins, *args):
-    """The replies to a command script, or the error text."""
-    out = plugins / "out.json"
-    run = subprocess.run(
-        [CLI, "--plugins-dir", str(plugins / "plugins"), "run", "-", *args, "--quiet", "--results", "--json-out", str(out)],
-        input=json.dumps(script), capture_output=True, text=True, timeout=60,
-    )
-    if run.returncode:
-        return run.stderr
-    replies = json.loads(out.read_text())
-    return replies if isinstance(replies, list) else replies["results"]
-
-
 def markers(name, design, options):
-    """What the Cutter Check draws in a preview: its result, and every body's faces by name."""
+    """What the preview draws: its result, and every body's faces by name."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        [plugin] = commands([{"command": "plugin.install", "params": {"path": str(ROOT / "dist/cutter-check.zip"), "approve": {}}}], tmp)
-        run = {"path": str(tmp / "plugins" / plugin["id"]), "approval": plugin["approval"], "entry": "check", "params": options, "preview": True}
         steps, args = (design, []) if isinstance(design, list) else ([], ["--in", str(DESIGNS / design)])
-        steps = [*steps, {"command": "plugin.run", "params": run}]
+        steps = [*steps, *installed(tmp, {"params": options, "preview": True})]
         replies = commands([*steps, {"command": "document.inspect", "params": {"timeline": False}}], tmp, *args)
         if isinstance(replies, str):
             return replies
         names = [b["name"] for b in replies[-1]["bodies"]]
         faces = commands([*steps, *({"command": "model.faces", "params": {"body": n}} for n in names)], tmp, *args)
+        assert not list((tmp / "exports").iterdir()), "a preview writes no file"
     return replies[-2]["result"], dict(zip(names, (f["faces"] for f in faces[-len(names):])))
 
 
@@ -263,7 +289,7 @@ def check_corners(found):
         (60, 50): shallow, (60, 70): shallow, (160, 50): shallow, (160, 70): shallow,
         (100, 20): deep, (100, 100): deep, (120, 20): deep, (120, 100): deep,
     }, spots
-    assert found[0]["text"].startswith("The 6 mm cutter does not reach 8 places.")
+    assert found[0]["check"].startswith("The 6 mm cutter does not reach 8 places.")
 
 
 def check_moved(found):
@@ -284,7 +310,11 @@ def cross(a, b):
 
 
 def check_none(found):
-    assert not cutters(found, 8) and found[0]["text"] == "The 8 mm cutter reaches everything."
+    assert not cutters(found, 8) and found[0]["check"] == "The 8 mm cutter reaches everything."
+
+
+def check_off(found):
+    assert not cutters(found, 0) and "check" not in found[0] and not found[0]["places"]
 
 
 def check_many(found):
@@ -348,7 +378,12 @@ def main():
         ("check-moved", "side.sc", {"cutter": 9}, check_moved),
         ("check-none", "side.sc", {"cutter": 8}, check_none),
         ("check-many", holes(120), {"cutter": 10}, check_many),
-        ("check-zero", "panel.sc", {"cutter": 0}, refused("at least 0.1")),
+        ("check-off", "panel.sc", {}, check_off),
+        ("file-name", "panel.sc", [{"file_name": "a b"}, {"file_name": "c.SVG"}], left("", {"old.svg": "old", "a b.svg": "<?xml", "c.SVG": "<?xml"})),
+        ("file-there", "panel.sc", [{"file_name": "old"}], left("already there", {"old.svg": "old"})),
+        ("file-replace", "panel.sc", [{"file_name": "old", "overwrite": True}], left("", {"old.svg": "<?xml"})),
+        ("file-path", "panel.sc", [{"file_name": "../old"}], left("plain file name", {"old.svg": "old"})),
+        ("file-no-folder", "panel.sc", [{"file_name": "new"}], left("exports", {"old.svg": "old"})),
         ("face-round", "panel.sc", {"face": round_wall}, refused("flat face")),
         ("blind-side", "side.sc", {"bodies": ["Side"], "side": "+Y"}, blind_side),
         ("free-form", "ellipse.sc", {}, free_form),
@@ -357,9 +392,10 @@ def main():
         ("two-bodies", "side.sc", {"online": [curve(1, "l1")]}, refused("one body")),
         ("no-body", "panel.sc", {"bodies": ["Nope"]}, refused("no body Nope")),
     ]
+    kinds = {"check": markers, "file": files}
     failed = 0
     with ThreadPoolExecutor(4) as pool:
-        for (name, _, _, check), result in zip(cases, pool.map(lambda c: (markers if c[0].startswith("check") else export)(*c[:3]), cases)):
+        for (name, _, _, check), result in zip(cases, pool.map(lambda c: kinds.get(c[0].split("-")[0], export)(*c[:3]), cases)):
             try:
                 check(result)
                 print("pass ", name)

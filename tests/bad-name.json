@@ -1,11 +1,11 @@
 {
-  "entry": "svg",
+  "entry": "export",
   "design": "panel.sc",
   "params": {
-    "cutter": 6
+    "file_name": "../x"
   },
   "expect": {
     "error": "invalid_input",
-    "message": "sharp inside corner"
+    "message": "plain file name"
   }
 }

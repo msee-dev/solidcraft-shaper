@@ -1,11 +1,12 @@
 {
   "id": "shaper-origin",
   "name": "Shaper Origin",
-  "version": "0.4.0",
-  "description": "Exports a picked face or whole flat parts as SVG for the Shaper Origin: true arcs, cut types, cut depths, engraving and guide lines from sketches, and a custom anchor.",
+  "version": "0.5.0",
+  "description": "Exports a picked face or whole flat parts as SVG for the Shaper Origin, and shows on the part where a cutter does not fit.",
   "min_host_version": "0.77.0",
   "capabilities": [
-    "formats@0.2"
+    "commands@0.2",
+    "dialog@0.1"
   ],
   "runtime": {
     "module": "plugin.wasm",
@@ -14,19 +15,22 @@
       "component.list",
       "model.mesh",
       "model.faces",
-      "sketch.inspect"
+      "sketch.inspect",
+      "plugin.preview",
+      "solid.cylinder",
+      "appearance.assign"
     ],
     "entries": [
       {
-        "name": "svg",
-        "kind": "exporter",
-        "extensions": [
-          "svg"
-        ],
-        "label": "Shaper Origin",
+        "name": "export",
+        "effect": "edit",
+        "dialog_hook": true,
         "input_schema": {
           "type": "object",
+          "title": "Shaper Origin",
           "x-solidcraft-icon": "assets/shaper-origin.svg",
+          "x-solidcraft-submit-label": "Export SVG",
+          "x-solidcraft-field-order": "declared",
           "properties": {
             "face": {
               "type": "array",
@@ -38,7 +42,8 @@
                 "accept": [
                   "face"
                 ]
-              }
+              },
+              "x-solidcraft-section": "What to export"
             },
             "scope": {
               "type": "string",
@@ -100,6 +105,46 @@
                 }
               ]
             },
+            "cutter": {
+              "type": "number",
+              "title": "Cutter diameter",
+              "description": "Shows a red cutter in the 3D view at each place it can't reach: inside radii, holes and narrow places. 0: no check.",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 100,
+              "unit": "mm",
+              "x-solidcraft-section": "Cutter check"
+            },
+            "cutter_check": {
+              "type": "string",
+              "title": "Export with places left over",
+              "description": "What Export does when the cutter does not reach everything.",
+              "default": "stop",
+              "oneOf": [
+                {
+                  "const": "stop",
+                  "title": "Stop and list the places"
+                },
+                {
+                  "const": "mark",
+                  "title": "Mark in the file"
+                }
+              ]
+            },
+            "file_name": {
+              "type": "string",
+              "title": "File name",
+              "description": "The SVG file to write into the folder you approved when installing. Empty: the design's name.",
+              "default": "",
+              "maxLength": 200,
+              "x-solidcraft-section": "File"
+            },
+            "overwrite": {
+              "type": "boolean",
+              "title": "Replace existing file",
+              "description": "Write over a file of this name.",
+              "default": false
+            },
             "outline_cut": {
               "type": "string",
               "title": "Outline",
@@ -122,7 +167,9 @@
                   "const": "pocket",
                   "title": "Pocket"
                 }
-              ]
+              ],
+              "x-solidcraft-section": "Cuts",
+              "x-solidcraft-section-open": false
             },
             "outline_depth": {
               "type": "number",
@@ -131,6 +178,15 @@
               "default": 0,
               "minimum": 0,
               "maximum": 1000,
+              "unit": "mm"
+            },
+            "through_extra": {
+              "type": "number",
+              "title": "Extra depth for through cuts",
+              "description": "Added to the outline's and the through holes' depth, to cut into the spoilboard.",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 10,
               "unit": "mm"
             },
             "pockets": {
@@ -154,7 +210,9 @@
                 "accept": [
                   "sketch_curve"
                 ]
-              }
+              },
+              "x-solidcraft-section": "Sketch curves",
+              "x-solidcraft-section-open": false
             },
             "online_depth": {
               "type": "number",
@@ -181,40 +239,6 @@
               "title": "Use whole sketches",
               "description": "One picked curve stands for all curves of its sketch, except construction lines.",
               "default": true
-            },
-            "through_extra": {
-              "type": "number",
-              "title": "Extra depth for through cuts",
-              "description": "Added to the outline's and the through holes' depth, to cut into the spoilboard.",
-              "default": 0,
-              "minimum": 0,
-              "maximum": 10,
-              "unit": "mm"
-            },
-            "cutter": {
-              "type": "number",
-              "title": "Cutter diameter",
-              "description": "Check inside radii, holes and narrow places against this cutter. 0: no check.",
-              "default": 0,
-              "minimum": 0,
-              "maximum": 100,
-              "unit": "mm"
-            },
-            "cutter_check": {
-              "type": "string",
-              "title": "Cutter check",
-              "description": "What to do when the cutter does not reach everything.",
-              "default": "stop",
-              "oneOf": [
-                {
-                  "const": "stop",
-                  "title": "Stop and list the places"
-                },
-                {
-                  "const": "mark",
-                  "title": "Mark in the file"
-                }
-              ]
             },
             "anchor": {
               "type": "string",
@@ -246,7 +270,9 @@
                   "const": "center",
                   "title": "Center"
                 }
-              ]
+              ],
+              "x-solidcraft-section": "Layout",
+              "x-solidcraft-section-open": false
             },
             "gap": {
               "type": "number",
@@ -266,14 +292,36 @@
               "maximum": 1,
               "unit": "mm"
             }
+          },
+          "x-solidcraft-sections": "collapsible"
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "Model",
+            "label": "Shaper Origin"
+          },
+          {
+            "kind": "menu",
+            "name": "File",
+            "label": "Export for Shaper Origin (.svg)…"
           }
-        }
+        ]
       }
     ],
     "limits": {
       "fuel": 50000000000,
       "memory_mib": 128,
       "deadline_ms": 30000
+    },
+    "permissions": {
+      "files": [
+        {
+          "name": "exports",
+          "read": true,
+          "write": true
+        }
+      ]
     }
   }
 }

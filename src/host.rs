@@ -1,18 +1,9 @@
-//! The WebAssembly side both plugins share: reads the design through SolidCraft's commands and
-//! works out the cuts.
+//! Reads the design through SolidCraft's commands and works out the cuts.
 
-// One component serves one world, so each plugin is its own build of this crate.
-#[cfg(not(feature = "cutter-check"))]
-wit_bindgen::generate!({ path: "wit", world: "exporter-plugin" });
-#[cfg(feature = "cutter-check")]
 wit_bindgen::generate!({ path: "wit", world: "command-dialog-plugin" });
 
-#[cfg(feature = "cutter-check")]
-#[path = "preview.rs"]
-mod preview;
-#[cfg(not(feature = "cutter-check"))]
-#[path = "exporter.rs"]
-mod exporter;
+#[path = "plugin.rs"]
+mod plugin;
 
 use serde_json::{Value, json};
 
@@ -27,7 +18,6 @@ use craft::plugin::{commands, control};
 /// One body, laid out for the router.
 struct Planned {
     body: String,
-    #[cfg_attr(not(feature = "cutter-check"), allow(dead_code))]
     frame: Frame,
     part: Part,
     /// What the cutter can't reach; empty without a cutter.

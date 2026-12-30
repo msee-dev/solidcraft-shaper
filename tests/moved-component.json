@@ -1,5 +1,5 @@
 {
-  "entry": "svg",
+  "entry": "export",
   "design": "side.sc",
   "params": {}
 }

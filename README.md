@@ -1,46 +1,43 @@
 # Shaper Origin for SolidCraft
 
-Two [SolidCraft](https://github.com/tangency-labs/solidcraft) plugins for the Shaper Origin. Not
-affiliated with Shaper Tools.
-
-| Package | What it does |
-|---|---|
-| `shaper-origin.zip` | Exports flat parts as SVG cut files |
-| `cutter-check.zip` | Shows on the part, in the 3D view, where a cutter does not fit |
-
-They are two packages because SolidCraft allows one kind of entry per plugin, and only a command
-can draw in the 3D view.
+A [SolidCraft](https://github.com/tangency-labs/solidcraft) plugin that exports flat parts as SVG
+cut files for the Shaper Origin, and shows on the part where a cutter does not fit. Not affiliated
+with Shaper Tools.
 
 ## Install
 
-1. In SolidCraft: **Preferences › Plugins › Install plugin…**, pick `shaper-origin.zip`, approve it.
-   Do the same with `cutter-check.zip`.
-2. Export with **File › Export › Export Shaper Origin (.svg)…**.
+1. In SolidCraft: **Preferences › Plugins › Install plugin…**, pick `shaper-origin.zip`.
+2. Choose the folder the SVG files go to and approve it. The plugin reaches no other folder.
+
+Needs SolidCraft 0.77.0 or later. If you installed the separate Cutter Check plugin (0.4.0), remove
+it: it is part of this one now.
+
+## Use
+
+Open **Shaper Origin** in the Model tab's **Plugins** group, or **Export for Shaper Origin (.svg)…**
+in the File menu. **Export SVG** writes the file into the approved folder, named after the design
+unless **File name** says otherwise. A file that is already there is kept unless **Replace existing
+file** is on. The design itself never changes.
 
 ### One face of a body
 
-Select the flat face, open the export, and check that **Face** holds it. The file gets the face's
+Select the flat face, open the dialog, and check that **Face** holds it. The file gets the face's
 own outline, with the holes and pockets that open into it at their real depths. **Outline** and
 **Outline depth** set how Origin cuts the outline, by default outside and through the whole body.
 **With a picked face › Whole part** exports the whole part from that side instead.
 
-### Cutter check on the part
-
-Open **Cutter Check** in the Model tab's **Plugins** group and enter the **Cutter diameter**. With
-**Preview** on, a red cutter stands at each place it can't reach, down to the depth of the cut, and
-follows every change of the fields. The line under the diameter counts the places. Parts with more
-than 60 faces get the markers without that list; **Run** writes it to the messages. At most 100
-cutters are drawn. Nothing is added to the design, neither by **Run** nor by **Cancel**.
-
-### Cutter check in the export
+### Cutter check
 
 Enter a **Cutter diameter** to find what that cutter can't reach: sharp inside corners, inside radii
 smaller than the cutter's, holes smaller than the cutter, and walls closer together than the cutter
 is wide. Outlines are checked from outside, holes and pockets from inside; on-line cuts are not
-checked. **Cutter check** then either stops the export and lists the places, or exports the file
-with a blue guide circle, as wide as the cutter, at each of them.
+checked.
 
-Needs SolidCraft 0.77.0 or later. The plugins ask for no folders and no permissions.
+- **On the part.** With **Preview** on, a red cutter stands in the 3D view at each of these places,
+  down to the depth of the cut. At most 100 are drawn. The line under the diameter lists what was
+  found, for parts of up to 60 faces.
+- **In the file.** **Export with places left over** either stops the export and lists the places, or
+  exports with a blue guide circle, as wide as the cutter, at each of them.
 
 ## What it writes
 
@@ -65,6 +62,7 @@ Needs SolidCraft 0.77.0 or later. The plugins ask for no folders and no permissi
 - Ellipses and free-form edges become short lines within the curve tolerance.
 - Sketch splines are refused for on-line cuts and guides.
 - Only flat faces can be picked; one face continuing another in the same plane is exported with it.
+- One file holds up to 1 MiB, the most SolidCraft writes for a plugin.
 - Picked faces and sketch curves work with one body at a time.
 
 Check cut types and depths on Origin or in Shaper Studio before cutting.
@@ -77,16 +75,13 @@ Needs Rust, [wasm-tools](https://github.com/bytecodealliance/wasm-tools) and `so
 sh scripts/build.sh
 cargo test
 solidcraft-cli plugin test dist/shaper-origin --require-cases
-solidcraft-cli plugin test dist/cutter-check --require-cases
 python3 scripts/e2e.py path/to/solidcraft-cli
 ```
 
 | File | What it does |
 |---|---|
-| `packages/` | Manifest, icon and test cases of each plugin |
-| `src/host.rs` | What both plugins share: options, reading the design |
-| `src/exporter.rs` | The exporter plugin |
-| `src/preview.rs` | The Cutter Check plugin (cargo feature `cutter-check`) |
+| `src/plugin.rs` | The dialog's entry: preview, cutter check, writing the file |
+| `src/host.rs` | Options, reading the design |
 | `src/geom.rs` | Mesh to outline, holes and pockets |
 | `src/check.rs` | What a cutter can't reach |
 | `src/path.rs` | Polygons back to lines and arcs |

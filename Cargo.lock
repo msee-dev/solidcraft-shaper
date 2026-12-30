@@ -220,7 +220,7 @@ dependencies = [
 
 [[package]]
 name = "shaper_origin"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "i_overlay",
  "serde_json",

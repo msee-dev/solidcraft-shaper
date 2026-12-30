@@ -1,4 +1,4 @@
-//! SolidCraft plugins for the Shaper Origin: SVG cut files, and a cutter check. See README.md.
+//! SolidCraft plugin for the Shaper Origin: SVG cut files and a cutter check. See README.md.
 
 pub mod check;
 pub mod geom;
