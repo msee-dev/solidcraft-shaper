@@ -1,0 +1,10 @@
+{
+  "entry": "dxf",
+  "design": "panel.sc",
+  "params": {
+    "layer_part": "Teil_1"
+  },
+  "expect": {
+    "error": "invalid_input"
+  }
+}

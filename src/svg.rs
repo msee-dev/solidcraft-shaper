@@ -63,14 +63,7 @@ fn data(path: &Path, at: &impl Fn(P2) -> P2) -> String {
 /// The parts side by side, `gap` mm apart, their lower edges in line. `anchor` puts Origin's
 /// custom anchor at that place in the whole layout, from [0, 0] (lower left) to [1, 1].
 pub fn write(parts: &[(String, Part)], gap: f64, anchor: Option<P2>) -> String {
-    let boxes: Vec<(P2, P2)> = parts
-        .iter()
-        .map(|(_, p)| {
-            let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-            p.cuts.iter().flat_map(|c| &c.paths).for_each(|path| path.grow(&mut lo, &mut hi));
-            (lo, hi)
-        })
-        .collect();
+    let boxes: Vec<(P2, P2)> = parts.iter().map(|(_, p)| p.bounds()).collect();
     let width = boxes.iter().map(|(lo, hi)| hi[0] - lo[0]).sum::<f64>() + gap * (parts.len() - 1) as f64;
     let height = boxes.iter().map(|(lo, hi)| hi[1] - lo[1]).fold(0.0, f64::max);
 

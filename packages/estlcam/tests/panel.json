@@ -1,0 +1,20 @@
+{
+  "entry": "dxf",
+  "design": "panel.sc",
+  "params": {
+    "online": [
+      {
+        "type": "external_sketch_curve",
+        "sketch": 11,
+        "id": "l1"
+      }
+    ],
+    "guides": [
+      {
+        "type": "external_sketch_curve",
+        "sketch": 12,
+        "id": "c1"
+      }
+    ]
+  }
+}

@@ -1,0 +1,211 @@
+{
+  "id": "estlcam-dxf",
+  "name": "Estlcam DXF",
+  "version": "0.1.0",
+  "description": "Exports flat parts as DXF for Estlcam: lines, arcs and circles, with cut type, tool and depth in the layer names.",
+  "min_host_version": "0.77.0",
+  "capabilities": [
+    "formats@0.2"
+  ],
+  "runtime": {
+    "module": "plugin.wasm",
+    "commands": [
+      "document.inspect",
+      "component.list",
+      "model.mesh",
+      "model.faces",
+      "sketch.inspect"
+    ],
+    "entries": [
+      {
+        "name": "dxf",
+        "kind": "exporter",
+        "extensions": [
+          "dxf"
+        ],
+        "label": "Estlcam",
+        "input_schema": {
+          "type": "object",
+          "x-solidcraft-icon": "assets/estlcam-dxf.svg",
+          "properties": {
+            "face": {
+              "type": "array",
+              "title": "Top face",
+              "description": "Optional: the flat face the router cuts into. Depths are measured from it.",
+              "maxItems": 1,
+              "x-solidcraft-selection": {
+                "version": 1,
+                "accept": [
+                  "face"
+                ]
+              }
+            },
+            "bodies": {
+              "type": "array",
+              "title": "Bodies",
+              "description": "Optional: the bodies to export, side by side. Default: every visible body.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "side": {
+              "type": "string",
+              "title": "Cut from",
+              "description": "The side the router works from when no face is picked. Automatic takes the side with the pockets.",
+              "default": "auto",
+              "oneOf": [
+                {
+                  "const": "auto",
+                  "title": "Automatic"
+                },
+                {
+                  "const": "+Z",
+                  "title": "Top (+Z)"
+                },
+                {
+                  "const": "-Z",
+                  "title": "Bottom (-Z)"
+                },
+                {
+                  "const": "+Y",
+                  "title": "+Y"
+                },
+                {
+                  "const": "-Y",
+                  "title": "-Y"
+                },
+                {
+                  "const": "+X",
+                  "title": "+X"
+                },
+                {
+                  "const": "-X",
+                  "title": "-X"
+                }
+              ]
+            },
+            "pockets": {
+              "type": "boolean",
+              "title": "Pockets",
+              "description": "Export flat areas below the top as pockets with their depths.",
+              "default": true
+            },
+            "extend_pockets": {
+              "type": "boolean",
+              "title": "Run pockets through deeper cuts",
+              "description": "Cut a pocket on over the deeper pockets and holes it opens into, so a round bit leaves no corners there.",
+              "default": true
+            },
+            "online": {
+              "type": "array",
+              "title": "Engraving",
+              "description": "Optional: sketch curves to cut along.",
+              "x-solidcraft-selection": {
+                "version": 1,
+                "accept": [
+                  "sketch_curve"
+                ]
+              }
+            },
+            "online_depth": {
+              "type": "number",
+              "title": "Engraving depth",
+              "description": "How deep the engraving goes.",
+              "default": 1,
+              "minimum": 0,
+              "maximum": 100,
+              "unit": "mm"
+            },
+            "guides": {
+              "type": "array",
+              "title": "Guides",
+              "description": "Optional: sketch curves to put on a layer of their own, without tool and depth.",
+              "x-solidcraft-selection": {
+                "version": 1,
+                "accept": [
+                  "sketch_curve"
+                ]
+              }
+            },
+            "whole_sketch": {
+              "type": "boolean",
+              "title": "Use whole sketches",
+              "description": "One picked curve stands for all curves of its sketch, except construction lines.",
+              "default": true
+            },
+            "through_extra": {
+              "type": "number",
+              "title": "Extra depth for through cuts",
+              "description": "Added to the outline's and the through holes' depth, to cut into the spoilboard.",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 10,
+              "unit": "mm"
+            },
+            "gap": {
+              "type": "number",
+              "title": "Gap between parts",
+              "description": "The space between bodies laid side by side.",
+              "default": 10,
+              "minimum": 0,
+              "maximum": 1000,
+              "unit": "mm"
+            },
+            "tolerance": {
+              "type": "number",
+              "title": "Curve tolerance",
+              "description": "How closely free-form curves are followed. Circles and arcs are exact.",
+              "default": 0.02,
+              "minimum": 0.001,
+              "maximum": 1,
+              "unit": "mm"
+            },
+            "tool": {
+              "type": "integer",
+              "title": "Tool number",
+              "description": "The tool's number in Estlcam's tool list, written into the layer names.",
+              "default": 1,
+              "minimum": 1,
+              "maximum": 999
+            },
+            "layer_part": {
+              "type": "string",
+              "title": "Layer for outlines",
+              "description": "The word Estlcam knows this by, in the language it runs in.",
+              "default": "Teil"
+            },
+            "layer_hole": {
+              "type": "string",
+              "title": "Layer for through holes",
+              "description": "The word Estlcam knows this by, in the language it runs in.",
+              "default": "Loch"
+            },
+            "layer_pocket": {
+              "type": "string",
+              "title": "Layer for pockets",
+              "description": "The word Estlcam knows this by, in the language it runs in.",
+              "default": "Tasche"
+            },
+            "layer_engraving": {
+              "type": "string",
+              "title": "Layer for engraving",
+              "description": "The word Estlcam knows this by, in the language it runs in.",
+              "default": "Gravur"
+            },
+            "layer_guide": {
+              "type": "string",
+              "title": "Layer for guides",
+              "description": "The word Estlcam knows this by, in the language it runs in.",
+              "default": "Hilfslinie"
+            }
+          }
+        }
+      }
+    ],
+    "limits": {
+      "fuel": 50000000000,
+      "memory_mib": 128,
+      "deadline_ms": 30000
+    }
+  }
+}
