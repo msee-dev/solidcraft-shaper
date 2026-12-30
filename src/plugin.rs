@@ -5,9 +5,9 @@ wit_bindgen::generate!({ path: "wit", world: "exporter-plugin" });
 use serde_json::{Value, json};
 
 use crate::geom::{self, Cut, Cylinder, Frame, Kind, Part, Solid, V3, dot, normalize};
-use crate::path::chain;
+use crate::path::{Circle, Path, chain};
 use crate::sketch::{self, v3};
-use crate::{place, svg};
+use crate::{check, place, svg};
 use craft::plugin::log::{Level, log};
 use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
 use craft::plugin::{commands, control};
@@ -125,6 +125,13 @@ fn export(o: &Value) -> Result<String, PluginError> {
         "auto" => None,
         s => Some(direction(s).ok_or_else(|| invalid("side", format!("there is no side {s}")))?),
     };
+    let cutter = number("cutter", 0.0, 0.0)?;
+    let stop = match o["cutter_check"].as_str().unwrap_or("stop") {
+        "stop" => true,
+        "mark" => false,
+        c => return Err(invalid("cutter_check", format!("there is no choice {c}"))),
+    };
+    let mut unreachable: Vec<String> = Vec::new();
     let face = list(&o["face"]).first();
     let only_face = match o["scope"].as_str().unwrap_or("face") {
         "face" => true,
@@ -204,12 +211,29 @@ fn export(o: &Value) -> Result<String, PluginError> {
             through_extra,
         };
         let mut part = geom::part(&solid, &frame, &options).map_err(|e| refuse(&e))?;
+        if cutter > 0.0 {
+            let issues = check::check(&part, cutter, solid.tolerance);
+            if !issues.is_empty() {
+                let found = check::describe(&issues, cutter, 8);
+                unreachable.push(format!("{body}: {found}"));
+                part.warnings.push(format!("not reached by a {cutter} mm cutter, marked with guide circles: {found}"));
+                let circles = issues.iter().map(|i| Path::circle(Circle { center: i.at, radius: cutter / 2.0 }));
+                part.cuts.extend(circles.map(|p| Cut { kind: Kind::Guide, depth: None, paths: vec![p] }));
+            }
+        }
         part.cuts.extend(lines(o, "online", Kind::Online, Some(online_depth), &frame, solid.tolerance)?);
         part.cuts.extend(lines(o, "guides", Kind::Guide, None, &frame, solid.tolerance)?);
         for w in &part.warnings {
             log(Level::Warn, &format!("{body}: {w}"));
         }
         parts.push((body.to_string(), part));
+    }
+    if bodies.len() > 1 && gap < cutter {
+        unreachable.push(format!("the gap between the parts is only {gap} mm"));
+    }
+    if stop && !unreachable.is_empty() {
+        let found = unreachable.join(". ");
+        return Err(invalid("cutter", format!("a {cutter} mm cutter does not reach everything. {found}. To export anyway, set Cutter check to Mark in the file")));
     }
     control::progress(1.0, "Writing the SVG");
     Ok(svg::write(&parts, gap, anchor))

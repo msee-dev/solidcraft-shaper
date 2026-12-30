@@ -15,6 +15,14 @@ own outline, with the holes and pockets that open into it at their real depths. 
 **Outline depth** set how Origin cuts the outline, by default outside and through the whole body.
 **With a picked face › Whole part** exports the whole part from that side instead.
 
+### Cutter check
+
+Enter a **Cutter diameter** to find what that cutter can't reach: sharp inside corners, inside radii
+smaller than the cutter's, holes smaller than the cutter, and walls closer together than the cutter
+is wide. Outlines are checked from outside, holes and pockets from inside; on-line cuts are not
+checked. **Cutter check** then either stops the export and lists the places, or exports the file
+with a blue guide circle, as wide as the cutter, at each of them.
+
 Needs SolidCraft 0.77.0 or later. The plugin asks for no folders and no permissions.
 
 ## What it writes
@@ -31,7 +39,7 @@ Needs SolidCraft 0.77.0 or later. The plugin asks for no folders and no permissi
 - Circles and arcs are true SVG arcs, taken from the body's own cylinders.
 - Parts can sit anywhere in the design, turned, moved or placed several times.
 - A pocket runs on over deeper pockets and holes it opens into, so a round bit leaves no corners.
-- What can't be cut from the chosen side is named in the file's `<desc>` and in the log.
+- What can't be cut from the chosen side is named in the file's `<desc>`. SolidCraft does not show it after the export.
 
 ## Limits
 
@@ -59,6 +67,7 @@ python3 scripts/e2e.py path/to/solidcraft-cli
 |---|---|
 | `src/plugin.rs` | SolidCraft entry: options, reading the design |
 | `src/geom.rs` | Mesh to outline, holes and pockets |
+| `src/check.rs` | What a cutter can't reach |
 | `src/path.rs` | Polygons back to lines and arcs |
 | `src/place.rs` | Component coordinates to world coordinates |
 | `src/sketch.rs` | Sketch curves for on-line cuts and guides |

@@ -202,6 +202,17 @@ def face_raised(svg):
     near(inner, 400)
 
 
+def marked(svg):
+    # The eight inside corners of the two crossing slots, each once although two depths share four.
+    circles = cuts(svg, "guide")
+    assert len(circles) == 8, len(circles)
+    for depth, [(area, _, _)] in circles:
+        assert depth is None
+        near(area, 9 * PI)
+    assert "6 mm cutter" in " ".join(d.text for d in svg.iter("{http://www.w3.org/2000/svg}desc"))
+    assert svg.get("viewBox") == "0 0 200 120"
+
+
 def refused(*words):
     def check(error):
         assert isinstance(error, str) and all(w in error for w in words), error
@@ -239,6 +250,12 @@ def main():
         ("face-floor", "panel.sc", {"face": deep, "outline_cut": "pocket", "outline_depth": 4}, face_floor),
         ("face-edge", "panel.sc", {"face": edge}, face_edge),
         ("face-raised", "counterbore.sc", {"face": ring}, face_raised),
+        ("cutter-mark", "panel.sc", {"cutter": 6, "cutter_check": "mark"}, marked),
+        ("cutter-stop", "panel.sc", {"cutter": 6}, refused("sharp inside corner", "3 mm")),
+        ("cutter-wide", "panel.sc", {"cutter": 25}, refused("20 mm across", "only 20 mm between")),
+        ("cutter-fits", "side.sc", {"cutter": 8}, moved),
+        ("cutter-hole", "side.sc", {"cutter": 9}, refused("8 mm across", "Side (Side:2)")),
+        ("cutter-gap", "side.sc", {"cutter": 6, "gap": 5}, refused("gap between the parts")),
         ("face-round", "panel.sc", {"face": round_wall}, refused("flat face")),
         ("blind-side", "side.sc", {"bodies": ["Side"], "side": "+Y"}, blind_side),
         ("free-form", "ellipse.sc", {}, free_form),

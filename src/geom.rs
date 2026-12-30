@@ -276,6 +276,8 @@ pub struct Cut {
 pub struct Part {
     pub thickness: f64,
     pub cuts: Vec<Cut>,
+    /// The part's edge, however it is cut.
+    pub outlines: Vec<Path>,
     pub warnings: Vec<String>,
 }
 
@@ -382,6 +384,7 @@ pub fn part(solid: &Solid, frame: &Frame, o: &Options) -> Result<Part, String> {
         holes = within(vec![holes], &outlines, tol).into_iter().map(|mut s| s.swap_remove(0)).collect();
     }
     let mut cuts: Vec<Cut> = outlines.iter().map(|l| Cut { kind: o.outline, depth: through, paths: vec![path(l)] }).collect();
+    let edge = cuts.iter().flat_map(|c| c.paths.clone()).collect();
     if cuts.is_empty() {
         return Err("no closed outline was found".into());
     }
@@ -406,7 +409,7 @@ pub fn part(solid: &Solid, frame: &Frame, o: &Options) -> Result<Part, String> {
         }
     }
     cuts.extend(holes.iter().chain(&raised).map(|l| Cut { kind: Kind::Interior, depth: through, paths: vec![path(l)] }));
-    Ok(Part { thickness, cuts, warnings })
+    Ok(Part { thickness, cuts, outlines: edge, warnings })
 }
 
 fn overlaps(shape: &Vec<Loop>, own: &Region) -> bool {
