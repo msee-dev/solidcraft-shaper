@@ -58,6 +58,11 @@ impl Frame {
     pub fn flat(&self, p: V3) -> P2 {
         [dot(p, self.x), dot(p, self.y)]
     }
+
+    /// The point of the world at `p`, this far along `n`.
+    pub fn lift(&self, p: P2, height: f64) -> V3 {
+        [0, 1, 2].map(|k| p[0] * self.x[k] + p[1] * self.y[k] + height * self.n[k])
+    }
 }
 
 pub struct Cylinder {
@@ -274,6 +279,8 @@ pub struct Cut {
 
 #[derive(Debug)]
 pub struct Part {
+    /// The height depths are measured from, along the frame's `n`.
+    pub top: f64,
     pub thickness: f64,
     pub cuts: Vec<Cut>,
     /// The part's edge, however it is cut.
@@ -409,7 +416,7 @@ pub fn part(solid: &Solid, frame: &Frame, o: &Options) -> Result<Part, String> {
         }
     }
     cuts.extend(holes.iter().chain(&raised).map(|l| Cut { kind: Kind::Interior, depth: through, paths: vec![path(l)] }));
-    Ok(Part { thickness, cuts, outlines: edge, warnings })
+    Ok(Part { top, thickness, cuts, outlines: edge, warnings })
 }
 
 fn overlaps(shape: &Vec<Loop>, own: &Region) -> bool {

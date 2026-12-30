@@ -1,0 +1,15 @@
+{
+  "entry": "check",
+  "design": "side.sc",
+  "params": {
+    "cutter": 8
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "text": "The 8 mm cutter reaches everything.",
+        "places": []
+      }
+    }
+  }
+}

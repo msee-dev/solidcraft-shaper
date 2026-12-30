@@ -1,7 +1,7 @@
 {
   "id": "shaper-origin",
   "name": "Shaper Origin",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Exports a picked face or whole flat parts as SVG for the Shaper Origin: true arcs, cut types, cut depths, engraving and guide lines from sketches, and a custom anchor.",
   "min_host_version": "0.77.0",
   "capabilities": [

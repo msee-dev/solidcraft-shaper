@@ -1,0 +1,17 @@
+{
+  "entry": "check",
+  "design": "panel.sc",
+  "params": {
+    "cutter": 6
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "text": "The 6 mm cutter does not reach 8 places. Panel: 8 x pocket: sharp inside corner, the cutter leaves a radius of 3 mm"
+      }
+    },
+    "model": {
+      "body_count": 1
+    }
+  }
+}

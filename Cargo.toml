@@ -1,13 +1,17 @@
 [package]
 name = "shaper_origin"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
-description = "Shaper Origin SVG exporter, a SolidCraft plugin"
+description = "Shaper Origin SVG exporter and cutter check, SolidCraft plugins"
 license = "MIT"
 publish = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
+
+[features]
+# Builds the Cutter Check plugin instead of the exporter.
+cutter-check = []
 
 [dependencies]
 i_overlay = "9"

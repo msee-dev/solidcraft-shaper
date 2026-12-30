@@ -1,19 +1,38 @@
-//! The WebAssembly side: reads the design through SolidCraft's commands and runs the export.
+//! The WebAssembly side both plugins share: reads the design through SolidCraft's commands and
+//! works out the cuts.
 
+// One component serves one world, so each plugin is its own build of this crate.
+#[cfg(not(feature = "cutter-check"))]
 wit_bindgen::generate!({ path: "wit", world: "exporter-plugin" });
+#[cfg(feature = "cutter-check")]
+wit_bindgen::generate!({ path: "wit", world: "command-dialog-plugin" });
+
+#[cfg(feature = "cutter-check")]
+#[path = "preview.rs"]
+mod preview;
+#[cfg(not(feature = "cutter-check"))]
+#[path = "exporter.rs"]
+mod exporter;
 
 use serde_json::{Value, json};
 
 use crate::geom::{self, Cut, Cylinder, Frame, Kind, Part, Solid, V3, dot, normalize};
-use crate::path::{Circle, Path, chain};
+use crate::path::chain;
 use crate::sketch::{self, v3};
-use crate::{check, place, svg};
+use crate::{check, place};
 use craft::plugin::log::{Level, log};
 use craft::plugin::types::{CommandFailure, FieldFailure, PluginError};
 use craft::plugin::{commands, control};
-use exports::craft::plugin::formats_provider::Guest;
 
-struct Exporter;
+/// One body, laid out for the router.
+struct Planned {
+    body: String,
+    #[cfg_attr(not(feature = "cutter-check"), allow(dead_code))]
+    frame: Frame,
+    part: Part,
+    /// What the cutter can't reach; empty without a cutter.
+    issues: Vec<check::Issue>,
+}
 
 fn invalid(field: &str, reason: impl ToString) -> PluginError {
     PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.to_string() })
@@ -28,8 +47,13 @@ fn list(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
 }
 
-/// The body in world coordinates, with its faces as `model.faces` lists them.
-fn read(body: &str, tolerance: f64, components: &Value) -> Result<(Solid, Vec<Value>), PluginError> {
+/// The body in world coordinates, with its faces as `model.faces` lists them. `most_faces` refuses
+/// a more detailed body before its mesh is read.
+fn read(body: &str, tolerance: f64, components: &Value, most_faces: usize) -> Result<(Solid, Vec<Value>), PluginError> {
+    let faces = list(&run("model.faces", json!({"body": body}))?["faces"]).to_vec();
+    if faces.len() > most_faces {
+        return Err(PluginError::LimitExceeded(format!("{body} has more than {most_faces} faces")));
+    }
     let mut tol = tolerance;
     let mut source = body;
     let mesh = loop {
@@ -49,7 +73,6 @@ fn read(body: &str, tolerance: f64, components: &Value) -> Result<(Solid, Vec<Va
     if tol > tolerance {
         log(Level::Warn, &format!("{body} is very detailed: free-form curves are followed within {tol:.2} mm"));
     }
-    let faces = list(&run("model.faces", json!({"body": body}))?["faces"]).to_vec();
     let local: Vec<V3> = list(&mesh["positions"]).iter().filter_map(v3).collect();
     let index = |t: &Value, k: usize| t[k].as_u64().filter(|&i| (i as usize) < local.len()).map(|i| i as u32);
     let triangles = list(&mesh["triangles"]).iter().filter_map(|t| Some([index(t, 0)?, index(t, 1)?, index(t, 2)?])).collect();
@@ -103,35 +126,24 @@ fn direction(side: &str) -> Option<V3> {
     })
 }
 
-fn export(o: &Value) -> Result<String, PluginError> {
-    let number = |key: &str, default: f64, min: f64| match o[key].as_f64().unwrap_or(default) {
+fn number(o: &Value, key: &str, default: f64, min: f64) -> Result<f64, PluginError> {
+    match o[key].as_f64().unwrap_or(default) {
         x if x.is_finite() && x >= min => Ok(x),
         _ => Err(invalid(key, format!("must be at least {min} mm"))),
-    };
+    }
+}
+
+/// The chosen bodies and their cuts. Bodies with more than `most_faces` faces in all are refused.
+fn plan(o: &Value, most_faces: usize) -> Result<Vec<Planned>, PluginError> {
+    let number = |key: &str, default: f64, min: f64| number(o, key, default, min);
     let tolerance = number("tolerance", 0.02, 0.001)?;
-    let gap = number("gap", 10.0, 0.0)?;
     let through_extra = number("through_extra", 0.0, 0.0)?;
     let online_depth = number("online_depth", 1.0, 0.0)?;
-    let anchor = match o["anchor"].as_str().unwrap_or("none") {
-        "none" => None,
-        "lower_left" => Some([0.0, 0.0]),
-        "lower_right" => Some([1.0, 0.0]),
-        "upper_left" => Some([0.0, 1.0]),
-        "upper_right" => Some([1.0, 1.0]),
-        "center" => Some([0.5, 0.5]),
-        a => return Err(invalid("anchor", format!("there is no anchor position {a}"))),
-    };
     let side = match o["side"].as_str().unwrap_or("auto") {
         "auto" => None,
         s => Some(direction(s).ok_or_else(|| invalid("side", format!("there is no side {s}")))?),
     };
     let cutter = number("cutter", 0.0, 0.0)?;
-    let stop = match o["cutter_check"].as_str().unwrap_or("stop") {
-        "stop" => true,
-        "mark" => false,
-        c => return Err(invalid("cutter_check", format!("there is no choice {c}"))),
-    };
-    let mut unreachable: Vec<String> = Vec::new();
     let face = list(&o["face"]).first();
     let only_face = match o["scope"].as_str().unwrap_or("face") {
         "face" => true,
@@ -180,13 +192,15 @@ fn export(o: &Value) -> Result<String, PluginError> {
     }
 
     let components = run("component.list", json!({}))?;
-    let mut parts: Vec<(String, Part)> = Vec::new();
+    let mut plans = Vec::new();
+    let mut faces_left = most_faces;
     for (i, body) in bodies.iter().enumerate() {
         if control::cancelled() {
             return Err(PluginError::Cancelled);
         }
         control::progress(i as f32 / bodies.len() as f32, &format!("Reading {body}"));
-        let (solid, faces) = read(body, tolerance, &components)?;
+        let (solid, faces) = read(body, tolerance, &components, faces_left)?;
+        faces_left -= faces.len();
         let refuse = |e: &str| PluginError::Unsupported(format!("{body}: {e}"));
         let (n, top, picked) = if let Some(pick) = face {
             let f = faces
@@ -211,43 +225,10 @@ fn export(o: &Value) -> Result<String, PluginError> {
             through_extra,
         };
         let mut part = geom::part(&solid, &frame, &options).map_err(|e| refuse(&e))?;
-        if cutter > 0.0 {
-            let issues = check::check(&part, cutter, solid.tolerance);
-            if !issues.is_empty() {
-                let found = check::describe(&issues, cutter, 8);
-                unreachable.push(format!("{body}: {found}"));
-                part.warnings.push(format!("not reached by a {cutter} mm cutter, marked with guide circles: {found}"));
-                let circles = issues.iter().map(|i| Path::circle(Circle { center: i.at, radius: cutter / 2.0 }));
-                part.cuts.extend(circles.map(|p| Cut { kind: Kind::Guide, depth: None, paths: vec![p] }));
-            }
-        }
+        let issues = if cutter > 0.0 { check::check(&part, cutter, solid.tolerance) } else { Vec::new() };
         part.cuts.extend(lines(o, "online", Kind::Online, Some(online_depth), &frame, solid.tolerance)?);
         part.cuts.extend(lines(o, "guides", Kind::Guide, None, &frame, solid.tolerance)?);
-        for w in &part.warnings {
-            log(Level::Warn, &format!("{body}: {w}"));
-        }
-        parts.push((body.to_string(), part));
+        plans.push(Planned { body: body.to_string(), frame, part, issues });
     }
-    if bodies.len() > 1 && gap < cutter {
-        unreachable.push(format!("the gap between the parts is only {gap} mm"));
-    }
-    if stop && !unreachable.is_empty() {
-        let found = unreachable.join(". ");
-        return Err(invalid("cutter", format!("a {cutter} mm cutter does not reach everything. {found}. To export anyway, set Cutter check to Mark in the file")));
-    }
-    control::progress(1.0, "Writing the SVG");
-    Ok(svg::write(&parts, gap, anchor))
+    Ok(plans)
 }
-
-impl Guest for Exporter {
-    fn export_file(slot: String, options: String) -> Result<Vec<u8>, PluginError> {
-        if slot != "svg" {
-            return Err(invalid("slot", format!("there is no export {slot}")));
-        }
-        let options = if options.trim().is_empty() { "{}" } else { &options };
-        let options: Value = serde_json::from_str(options).map_err(|e| invalid("options", e))?;
-        export(&options).map(String::into_bytes)
-    }
-}
-
-export!(Exporter);

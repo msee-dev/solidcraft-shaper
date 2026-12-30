@@ -22,6 +22,8 @@ pub enum Why {
 pub struct Issue {
     pub kind: Kind,
     pub at: P2,
+    /// How deep the cutter goes there.
+    pub depth: f64,
     pub why: Why,
 }
 
@@ -153,9 +155,11 @@ pub fn check(part: &Part, diameter: f64, tolerance: f64) -> Vec<Issue> {
     let mut out: Vec<Issue> = Vec::new();
 
     // Cuts of a kind share a region: what the cutter runs along, and what may be in its way.
-    let mut regions: Vec<(Kind, Vec<Vec<Wall>>)> = Vec::new();
+    let mut regions: Vec<(Kind, f64, Vec<Vec<Wall>>)> = Vec::new();
     let mut outside = Vec::new();
+    let mut outside_depth = part.thickness;
     for cut in &part.cuts {
+        let depth = cut.depth.unwrap_or(part.thickness);
         let mut region = Vec::new();
         for (i, path) in cut.paths.iter().enumerate() {
             let inside = match cut.kind {
@@ -167,31 +171,32 @@ pub fn check(part: &Part, diameter: f64, tolerance: f64) -> Vec<Issue> {
             };
             match round(path) {
                 Some(c) if inside && 2.0 * c.radius < diameter - SLACK => {
-                    out.push(Issue { kind: cut.kind, at: c.center, why: Why::Hole(2.0 * c.radius) });
+                    out.push(Issue { kind: cut.kind, at: c.center, depth, why: Why::Hole(2.0 * c.radius) });
                 }
                 _ => region.push(walls(path, inside)),
             }
         }
         if cut.kind == Kind::Exterior {
             outside.extend(region);
+            outside_depth = depth;
         } else {
-            regions.push((cut.kind, region));
+            regions.push((cut.kind, depth, region));
         }
     }
-    regions.push((Kind::Exterior, outside));
+    regions.push((Kind::Exterior, outside_depth, outside));
 
     // A pocket that runs out at the part's edge has no wall there.
     let open = |kind: Kind, p: P2| kind == Kind::Pocket && part.outlines.iter().any(|o| walls(o, true).iter().any(|w| dist(w.nearest(p), p) < 1e-3));
 
-    for (kind, loops) in &regions {
-        let kind = *kind;
+    for (kind, depth, loops) in &regions {
+        let (kind, depth) = (*kind, *depth);
         let mut found: Vec<Issue> = Vec::new();
         for walls in loops {
             for (i, w) in walls.iter().enumerate() {
                 if let Seg::Arc { circle, ccw: true, .. } = w.seg {
                     let again = found.iter().any(|f| matches!(f.why, Why::Radius(x) if x == circle.radius) && dist(f.at, w.from) < 1e-6 + 2.0 * circle.radius);
                     if circle.radius < r - SLACK && !again {
-                        found.push(Issue { kind, at: w.samples(f64::INFINITY)[0], why: Why::Radius(circle.radius) });
+                        found.push(Issue { kind, at: w.samples(f64::INFINITY)[0], depth, why: Why::Radius(circle.radius) });
                     }
                 }
                 let next = &walls[(i + 1) % walls.len()];
@@ -201,7 +206,7 @@ pub fn check(part: &Part, diameter: f64, tolerance: f64) -> Vec<Issue> {
                 // How far the cutter stays away from the corner.
                 let left = r * (1.0 / (turn / 2.0).cos().max(1e-6) - 1.0);
                 if turn > 0.0 && left > 2.0 * tolerance + SLACK && !open(kind, at) {
-                    found.push(Issue { kind, at, why: Why::Corner });
+                    found.push(Issue { kind, at, depth, why: Why::Corner });
                 }
             }
         }
@@ -241,14 +246,15 @@ pub fn check(part: &Part, diameter: f64, tolerance: f64) -> Vec<Issue> {
                 }
             }
         }
-        found.extend(gaps.into_iter().map(|(at, width, _)| Issue { kind, at, why: Why::Narrow(width) }));
+        found.extend(gaps.into_iter().map(|(at, width, _)| Issue { kind, at, depth, why: Why::Narrow(width) }));
         out.extend(found);
     }
     // Pockets of different depths can share a corner; it is one place.
     let mut once: Vec<Issue> = Vec::new();
     for i in out {
-        if !once.iter().any(|o| o.kind == i.kind && o.why == i.why && dist(o.at, i.at) < 1e-3) {
-            once.push(i);
+        match once.iter_mut().find(|o| o.kind == i.kind && o.why == i.why && dist(o.at, i.at) < 1e-3) {
+            Some(o) => o.depth = o.depth.max(i.depth),
+            None => once.push(i),
         }
     }
     once
@@ -303,7 +309,7 @@ mod tests {
     }
 
     fn run(kind: Kind, paths: Vec<Path>, diameter: f64) -> Vec<Why> {
-        let part = Part { thickness: 18.0, cuts: vec![Cut { kind, depth: Some(5.0), paths }], outlines: vec![], warnings: vec![] };
+        let part = Part { top: 18.0, thickness: 18.0, cuts: vec![Cut { kind, depth: Some(5.0), paths }], outlines: vec![], warnings: vec![] };
         check(&part, diameter, 0.02).into_iter().map(|i| i.why).collect()
     }
 
@@ -353,6 +359,7 @@ mod tests {
     #[test]
     fn a_pocket_open_at_the_parts_edge_has_no_corners_there() {
         let part = Part {
+            top: 18.0,
             thickness: 18.0,
             cuts: vec![Cut { kind: Kind::Pocket, depth: Some(5.0), paths: vec![rect(50.0, 10.0)] }],
             outlines: vec![rect(50.0, 40.0)],

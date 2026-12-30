@@ -1,4 +1,4 @@
-//! SolidCraft exporter plugin: SVG cut files for the Shaper Origin. See README.md.
+//! SolidCraft plugins for the Shaper Origin: SVG cut files, and a cutter check. See README.md.
 
 pub mod check;
 pub mod geom;
@@ -8,4 +8,4 @@ pub mod sketch;
 pub mod svg;
 
 #[cfg(target_arch = "wasm32")]
-mod plugin;
+mod host;
