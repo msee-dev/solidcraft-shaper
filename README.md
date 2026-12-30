@@ -53,7 +53,7 @@ checked.
 - Circles and arcs are true SVG arcs, taken from the body's own cylinders.
 - Parts can sit anywhere in the design, turned, moved or placed several times.
 - A pocket runs on over deeper pockets and holes it opens into, so a round bit leaves no corners.
-- What can't be cut from the chosen side is named in the file's `<desc>`. SolidCraft does not show it after the export.
+- What can't be cut from the chosen side is named in the file's `<desc>`.
 
 ## Limits
 
