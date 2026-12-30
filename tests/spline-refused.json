@@ -1,0 +1,17 @@
+{
+  "entry": "svg",
+  "design": "panel.sc",
+  "params": {
+    "online": [
+      {
+        "type": "external_sketch_curve",
+        "sketch": 13,
+        "id": "s1"
+      }
+    ]
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "spline"
+  }
+}

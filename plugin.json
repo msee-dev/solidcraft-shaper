@@ -1,0 +1,205 @@
+{
+  "id": "shaper-origin",
+  "name": "Shaper Origin",
+  "version": "0.1.0",
+  "description": "Exports flat parts as SVG for the Shaper Origin: true arcs, cut types, cut depths, engraving and guide lines from sketches, and a custom anchor.",
+  "min_host_version": "0.77.0",
+  "capabilities": [
+    "formats@0.2"
+  ],
+  "runtime": {
+    "module": "plugin.wasm",
+    "commands": [
+      "document.inspect",
+      "component.list",
+      "model.mesh",
+      "model.faces",
+      "sketch.inspect"
+    ],
+    "entries": [
+      {
+        "name": "svg",
+        "kind": "exporter",
+        "extensions": [
+          "svg"
+        ],
+        "label": "Shaper Origin",
+        "input_schema": {
+          "type": "object",
+          "x-solidcraft-icon": "assets/shaper-origin.svg",
+          "properties": {
+            "face": {
+              "type": "array",
+              "title": "Top face",
+              "description": "Optional: the flat face the router cuts into. Depths are measured from it.",
+              "maxItems": 1,
+              "x-solidcraft-selection": {
+                "version": 1,
+                "accept": [
+                  "face"
+                ]
+              }
+            },
+            "bodies": {
+              "type": "array",
+              "title": "Bodies",
+              "description": "Optional: the bodies to export, side by side. Default: every visible body.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "side": {
+              "type": "string",
+              "title": "Cut from",
+              "description": "The side the router works from when no face is picked. Automatic takes the side with the pockets.",
+              "default": "auto",
+              "oneOf": [
+                {
+                  "const": "auto",
+                  "title": "Automatic"
+                },
+                {
+                  "const": "+Z",
+                  "title": "Top (+Z)"
+                },
+                {
+                  "const": "-Z",
+                  "title": "Bottom (-Z)"
+                },
+                {
+                  "const": "+Y",
+                  "title": "+Y"
+                },
+                {
+                  "const": "-Y",
+                  "title": "-Y"
+                },
+                {
+                  "const": "+X",
+                  "title": "+X"
+                },
+                {
+                  "const": "-X",
+                  "title": "-X"
+                }
+              ]
+            },
+            "pockets": {
+              "type": "boolean",
+              "title": "Pockets",
+              "description": "Export flat areas below the top as pockets with their depths.",
+              "default": true
+            },
+            "extend_pockets": {
+              "type": "boolean",
+              "title": "Run pockets through deeper cuts",
+              "description": "Cut a pocket on over the deeper pockets and holes it opens into, so a round bit leaves no corners there.",
+              "default": true
+            },
+            "online": {
+              "type": "array",
+              "title": "On-line cuts",
+              "description": "Optional: sketch curves to cut along, such as engraving.",
+              "x-solidcraft-selection": {
+                "version": 1,
+                "accept": [
+                  "sketch_curve"
+                ]
+              }
+            },
+            "online_depth": {
+              "type": "number",
+              "title": "On-line depth",
+              "description": "How deep the on-line cuts go.",
+              "default": 1,
+              "minimum": 0,
+              "maximum": 100,
+              "unit": "mm"
+            },
+            "guides": {
+              "type": "array",
+              "title": "Guides",
+              "description": "Optional: sketch curves to show on Origin without cutting them.",
+              "x-solidcraft-selection": {
+                "version": 1,
+                "accept": [
+                  "sketch_curve"
+                ]
+              }
+            },
+            "whole_sketch": {
+              "type": "boolean",
+              "title": "Use whole sketches",
+              "description": "One picked curve stands for all curves of its sketch, except construction lines.",
+              "default": true
+            },
+            "through_extra": {
+              "type": "number",
+              "title": "Extra depth for through cuts",
+              "description": "Added to the outline's and the through holes' depth, to cut into the spoilboard.",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 10,
+              "unit": "mm"
+            },
+            "anchor": {
+              "type": "string",
+              "title": "Custom anchor",
+              "description": "Where Origin's custom anchor goes in the exported layout.",
+              "default": "none",
+              "oneOf": [
+                {
+                  "const": "none",
+                  "title": "None"
+                },
+                {
+                  "const": "lower_left",
+                  "title": "Lower left"
+                },
+                {
+                  "const": "lower_right",
+                  "title": "Lower right"
+                },
+                {
+                  "const": "upper_left",
+                  "title": "Upper left"
+                },
+                {
+                  "const": "upper_right",
+                  "title": "Upper right"
+                },
+                {
+                  "const": "center",
+                  "title": "Center"
+                }
+              ]
+            },
+            "gap": {
+              "type": "number",
+              "title": "Gap between parts",
+              "description": "The space between bodies laid side by side.",
+              "default": 10,
+              "minimum": 0,
+              "maximum": 1000,
+              "unit": "mm"
+            },
+            "tolerance": {
+              "type": "number",
+              "title": "Curve tolerance",
+              "description": "How closely free-form curves are followed. Circles and arcs are exact.",
+              "default": 0.02,
+              "minimum": 0.001,
+              "maximum": 1,
+              "unit": "mm"
+            }
+          }
+        }
+      }
+    ],
+    "limits": {
+      "fuel": 50000000000,
+      "memory_mib": 128,
+      "deadline_ms": 30000
+    }
+  }
+}

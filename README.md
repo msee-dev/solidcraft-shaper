@@ -1,1 +1,59 @@
-# solidcraft-shaper
+# Shaper Origin for SolidCraft
+
+A [SolidCraft](https://github.com/tangency-labs/solidcraft) plugin that exports flat parts as SVG
+cut files for the Shaper Origin. Not affiliated with Shaper Tools.
+
+## Install
+
+1. In SolidCraft: **Preferences › Plugins › Install plugin…**, pick `shaper-origin.zip`, approve it.
+2. Export with **File › Export › Export Shaper Origin (.svg)…**.
+
+Needs SolidCraft 0.77.0 or later. The plugin asks for no folders and no permissions.
+
+## What it writes
+
+| Cut | Colour | `shaper:cutDepth` |
+|---|---|---|
+| Outline | black fill, black stroke | thickness + extra depth |
+| Through holes | white fill, black stroke | thickness + extra depth |
+| Pockets | grey fill | depth of the floor |
+| On-line cuts (sketch curves) | grey stroke | the on-line depth |
+| Guides (sketch curves) | blue stroke | none |
+| Custom anchor | red right triangle | none |
+
+- Circles and arcs are true SVG arcs, taken from the body's own cylinders.
+- Parts can sit anywhere in the design, turned, moved or placed several times.
+- A pocket runs on over deeper pockets and holes it opens into, so a round bit leaves no corners.
+- What can't be cut from the chosen side is named in the file's `<desc>` and in the log.
+
+## Limits
+
+- Chamfers, fillets and other sloped surfaces are left out.
+- Pointed hole bottoms are cut flat, down to where the hole's wall ends.
+- Ellipses and free-form edges become short lines within the curve tolerance.
+- Sketch splines are refused for on-line cuts and guides.
+- Picked faces and sketch curves work with one body at a time.
+
+Check cut types and depths on Origin or in Shaper Studio before cutting.
+
+## Build and test
+
+Needs Rust, [wasm-tools](https://github.com/bytecodealliance/wasm-tools) and `solidcraft-cli`.
+
+```sh
+sh scripts/build.sh
+cargo test
+solidcraft-cli plugin test dist/shaper-origin --require-cases
+python3 scripts/e2e.py path/to/solidcraft-cli
+```
+
+| File | What it does |
+|---|---|
+| `src/plugin.rs` | SolidCraft entry: options, reading the design |
+| `src/geom.rs` | Mesh to outline, holes and pockets |
+| `src/path.rs` | Polygons back to lines and arcs |
+| `src/place.rs` | Component coordinates to world coordinates |
+| `src/sketch.rs` | Sketch curves for on-line cuts and guides |
+| `src/svg.rs` | The SVG file |
+
+MIT licensed. `wit/plugin.wit` comes from SolidCraft (MIT or Apache-2.0).
