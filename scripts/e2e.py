@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""End-to-end test: installs the built packages into a scratch folder, exports the test designs with
-solidcraft-cli and checks the files against areas and lengths worked out by hand.
+"""End-to-end test: installs the built package into a scratch folder, exports the test designs with
+solidcraft-cli and checks the SVG against areas and lengths worked out by hand.
 
-Needs ezdxf (pip install ezdxf), which reads the DXF files independently of this project.
-
-usage: scripts/e2e.py path/to/solidcraft-cli [folder to keep the exported files in]
+usage: scripts/e2e.py path/to/solidcraft-cli [folder to keep the SVG files in]
 """
 
 import json
@@ -17,9 +15,6 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import ezdxf
-
-DESIGNS = Path(__file__).resolve().parent.parent / "tests/designs"
 ROOT = Path(__file__).resolve().parent.parent
 SHAPER = "{http://www.shapertools.com/namespaces/shaper}"
 CLI = str(Path(sys.argv[1]).resolve())
@@ -53,25 +48,25 @@ def subpaths(d):
     return out
 
 
-def export(name, design, options, plugin="shaper-origin", kind="svg"):
-    """The parsed SVG or DXF, or the error text of a refused export."""
+def export(name, design, options):
+    """The parsed SVG, or the error text of a refused export."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         script = [
-            {"command": "plugin.install", "params": {"path": str(ROOT / f"dist/{plugin}.zip"), "approve": {}}},
-            {"command": "file.export", "params": {"path": str(tmp / f"out.{kind}"), "format": f"{plugin}.{kind}", "options": options}},
+            {"command": "plugin.install", "params": {"path": str(ROOT / "dist/shaper-origin.zip"), "approve": {}}},
+            {"command": "file.export", "params": {"path": str(tmp / "out.svg"), "format": "shaper-origin.svg", "options": options}},
         ]
         (tmp / "script.json").write_text(json.dumps(script))
         run = subprocess.run(
-            [CLI, "--plugins-dir", str(tmp / "plugins"), "run", str(tmp / "script.json"), "--in", str(DESIGNS / design), "--quiet"],
+            [CLI, "--plugins-dir", str(tmp / "plugins"), "run", str(tmp / "script.json"), "--in", str(ROOT / "tests" / design), "--quiet"],
             capture_output=True, text=True, timeout=60,
         )
         if run.returncode:
             return run.stderr
-        out = tmp / f"out.{kind}"
-        if len(sys.argv) > 2:
-            Path(sys.argv[2], f"{name}.{kind}").write_bytes(out.read_bytes())
-        return ezdxf.readfile(out) if kind == "dxf" else ET.fromstring(out.read_text())
+        text = (tmp / "out.svg").read_text()
+    if len(sys.argv) > 2:
+        Path(sys.argv[2], f"{name}.svg").write_text(text)
+    return ET.fromstring(text)
 
 
 def cuts(svg, kind):
@@ -184,67 +179,6 @@ def counterbore(svg):
     near(cuts(svg, "inside")[0][1][0][0], 25 * PI)
 
 
-def contours(doc):
-    """{layer: [(area, closed)]}, each layer's lines and arcs joined at their ends."""
-    assert not isinstance(doc, str), doc
-    assert not doc.audit().has_issues, doc.audit().errors
-    out, loose = {}, {}
-    for e in doc.modelspace():
-        layer = e.dxf.layer
-        assert doc.layers.has_entry(layer)
-        if e.dxftype() == "CIRCLE":
-            out.setdefault(layer, []).append((PI * e.dxf.radius**2, True))
-        elif e.dxftype() == "ARC":
-            sweep = math.radians((e.dxf.end_angle - e.dxf.start_angle) % 360)
-            bulge = e.dxf.radius**2 * (sweep - math.sin(sweep)) / 2
-            loose.setdefault(layer, []).append((e.start_point, e.end_point, bulge))
-        else:
-            assert e.dxftype() == "LINE"
-            loose.setdefault(layer, []).append((e.dxf.start, e.dxf.end, 0))
-    for layer, segments in loose.items():
-        while segments:
-            start, at, area = segments.pop(0)
-            area += (start.x * at.y - at.x * start.y) / 2
-            while True:
-                i = next((i for i, s in enumerate(segments) if min(s[0].distance(at), s[1].distance(at)) < 1e-4), None)
-                if i is None:
-                    break
-                a, b, bulge = segments.pop(i)
-                if a.distance(at) >= 1e-4:
-                    a, b, bulge = b, a, -bulge
-                area += (a.x * b.y - b.x * a.y) / 2 + bulge
-                at = b
-            out.setdefault(layer, []).append((abs(area), at.distance(start) < 1e-4))
-    return out
-
-
-def dxf_panel(doc):
-    found = contours(doc)
-    assert set(found) == {"Teil_2_18.30", "Loch_2_18.30", "Tasche_2_5.00", "Tasche_2_10.00", "Tasche_2_12.00", "Gravur_2_1.00", "Hilfslinie"}
-    wanted = {"Teil_2_18.30": 24000 - (4 - PI) * 100, "Loch_2_18.30": 100 * PI, "Tasche_2_5.00": 3200, "Tasche_2_10.00": 1600,
-              "Tasche_2_12.00": 225 * PI, "Hilfslinie": 49 * PI}
-    for layer, area in wanted.items():
-        [(got, closed)] = found[layer]
-        assert closed, layer
-        near(got, area)
-    assert [closed for _, closed in found["Gravur_2_1.00"]] == [False]
-    # Right way up and at the zero point: the hole is where the model has it.
-    [hole] = doc.modelspace().query('CIRCLE[layer=="Loch_2_18.30"]')
-    assert hole.dxf.center.isclose((30, 90, 0), abs_tol=1e-5), hole.dxf.center
-
-
-def dxf_moved(doc):
-    found = contours(doc)
-    assert [closed for _, closed in found["Teil_1_18.00"]] == [True, True]
-    assert len(found["Tasche_1_12.00"]) == 2
-
-
-def dxf_counterbore(doc):
-    found = contours(doc)
-    assert sorted(round(a) for a, _ in found["Outline_1_18.00"]) == [14000]
-    assert sorted(round(a) for a, _ in found["Tasche_1_6.00"]) == [400, 6400]
-
-
 def refused(*words):
     def check(error):
         assert isinstance(error, str) and all(w in error for w in words), error
@@ -253,7 +187,7 @@ def refused(*words):
 
 def top_face(design, body, wanted):
     """The pick of the flat face of `body` with this normal, the highest or the one at `height`."""
-    out = subprocess.run([CLI, "run", "-", "--in", str(DESIGNS / design), "--results"], capture_output=True, text=True, timeout=60,
+    out = subprocess.run([CLI, "run", "-", "--in", str(ROOT / "tests" / design), "--results"], capture_output=True, text=True, timeout=60,
                          input=json.dumps([{"command": "model.faces", "params": {"body": body}}]))
     faces = [f for f in json.loads(out.stdout)[0]["faces"] if f["plane_normal"] and wanted(f)]
     return [{"type": "face", "body": body, "index": faces[0]["index"], "point": faces[0]["point"]}]
@@ -278,21 +212,14 @@ def main():
         ("spline", "panel.sc", {"online": [curve(WAVE, "s1")]}, refused("spline")),
         ("two-bodies", "side.sc", {"online": [curve(1, "l1")]}, refused("one body")),
         ("no-body", "panel.sc", {"bodies": ["Nope"]}, refused("no body Nope")),
-        ("dxf-panel", "panel.sc", {"tool": 2, "through_extra": 0.3, "online": [curve(ENGRAVE, "l1")], "guides": [curve(MARKS, "c1")]}, dxf_panel),
-        ("dxf-moved", "side.sc", {}, dxf_moved),
-        ("dxf-counterbore", "counterbore.sc", {"layer_part": "Outline"}, dxf_counterbore),
     ]
-    def run(case):
-        name, design, options, _ = case
-        return export(name, design, options, "estlcam-dxf", "dxf") if name.startswith("dxf") else export(name, design, options)
-
     failed = 0
     with ThreadPoolExecutor(4) as pool:
-        for (name, _, _, check), result in zip(cases, pool.map(run, cases)):
+        for (name, _, _, check), result in zip(cases, pool.map(lambda c: export(*c[:3]), cases)):
             try:
                 check(result)
                 print("pass ", name)
-            except Exception as e:
+            except (AssertionError, ValueError, IndexError) as e:
                 failed += 1
                 print("FAIL ", name, repr(e)[:600])
     sys.exit(f"{failed} failed" if failed else 0)

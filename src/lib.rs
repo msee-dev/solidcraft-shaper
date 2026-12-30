@@ -1,6 +1,5 @@
-//! SolidCraft exporter plugins: SVG for the Shaper Origin and DXF for Estlcam. See README.md.
+//! SolidCraft exporter plugin: SVG cut files for the Shaper Origin. See README.md.
 
-pub mod dxf;
 pub mod geom;
 pub mod path;
 pub mod place;

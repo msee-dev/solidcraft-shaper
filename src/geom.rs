@@ -279,15 +279,6 @@ pub struct Part {
     pub warnings: Vec<String>,
 }
 
-impl Part {
-    /// The lower left and upper right corner of everything to cut or show.
-    pub fn bounds(&self) -> (P2, P2) {
-        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-        self.cuts.iter().flat_map(|c| &c.paths).for_each(|p| p.grow(&mut lo, &mut hi));
-        (lo, hi)
-    }
-}
-
 pub struct Options {
     /// The height of the stock's top along the cutting direction. Default: the highest flat face.
     pub top: Option<f64>,

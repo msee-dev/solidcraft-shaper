@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>Estlcam DXF: layers for a router</title>
-  <path d="M32 10 L56 23 L32 36 L8 23 Z" fill="#328bd3" stroke="#34465b" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M8 34 L32 47 L56 34 M8 44 L32 57 L56 44" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-</svg>

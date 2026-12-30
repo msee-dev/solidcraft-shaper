@@ -5,8 +5,7 @@ wit_bindgen::generate!({ path: "wit", world: "exporter-plugin" });
 use serde_json::{Value, json};
 
 use crate::geom::{self, Cut, Cylinder, Frame, Kind, Part, Solid, V3, dot, normalize};
-use crate::dxf::{self, Layers};
-use crate::path::{P2, chain};
+use crate::path::chain;
 use crate::sketch::{self, v3};
 use crate::{place, svg};
 use craft::plugin::log::{Level, log};
@@ -104,16 +103,16 @@ fn direction(side: &str) -> Option<V3> {
     })
 }
 
-fn number(o: &Value, key: &str, default: f64, min: f64) -> Result<f64, PluginError> {
-    match o[key].as_f64().unwrap_or(default) {
+fn export(o: &Value) -> Result<String, PluginError> {
+    let number = |key: &str, default: f64, min: f64| match o[key].as_f64().unwrap_or(default) {
         x if x.is_finite() && x >= min => Ok(x),
         _ => Err(invalid(key, format!("must be at least {min} mm"))),
-    }
-}
-
-/// Where Origin's custom anchor goes, from [0, 0] (lower left) to [1, 1].
-fn anchor(o: &Value) -> Result<Option<P2>, PluginError> {
-    Ok(match o["anchor"].as_str().unwrap_or("none") {
+    };
+    let tolerance = number("tolerance", 0.02, 0.001)?;
+    let gap = number("gap", 10.0, 0.0)?;
+    let through_extra = number("through_extra", 0.0, 0.0)?;
+    let online_depth = number("online_depth", 1.0, 0.0)?;
+    let anchor = match o["anchor"].as_str().unwrap_or("none") {
         "none" => None,
         "lower_left" => Some([0.0, 0.0]),
         "lower_right" => Some([1.0, 0.0]),
@@ -121,34 +120,7 @@ fn anchor(o: &Value) -> Result<Option<P2>, PluginError> {
         "upper_right" => Some([1.0, 1.0]),
         "center" => Some([0.5, 0.5]),
         a => return Err(invalid("anchor", format!("there is no anchor position {a}"))),
-    })
-}
-
-/// The names of Estlcam's layers.
-fn layers(o: &Value) -> Result<Layers, PluginError> {
-    let word = |key: &str, default: &str| {
-        let name = o[key].as_str().unwrap_or(default).trim();
-        // Estlcam splits the name at `_` and `;`; DXF forbids the others.
-        if name.is_empty() || name.chars().any(|c| c.is_control() || "_;<>/\\\":?*|=,`".contains(c)) {
-            return Err(invalid(key, "enter a word without punctuation or underscores"));
-        }
-        Ok(name.to_string())
     };
-    Ok(Layers {
-        part: word("layer_part", "Teil")?,
-        hole: word("layer_hole", "Loch")?,
-        pocket: word("layer_pocket", "Tasche")?,
-        engraving: word("layer_engraving", "Gravur")?,
-        guide: word("layer_guide", "Hilfslinie")?,
-        tool: o["tool"].as_u64().unwrap_or(1),
-    })
-}
-
-/// Reads the bodies and works out their cuts.
-fn parts(o: &Value) -> Result<Vec<(String, Part)>, PluginError> {
-    let tolerance = number(o, "tolerance", 0.02, 0.001)?;
-    let through_extra = number(o, "through_extra", 0.0, 0.0)?;
-    let online_depth = number(o, "online_depth", 1.0, 0.0)?;
     let side = match o["side"].as_str().unwrap_or("auto") {
         "auto" => None,
         s => Some(direction(s).ok_or_else(|| invalid("side", format!("there is no side {s}")))?),
@@ -223,28 +195,18 @@ fn parts(o: &Value) -> Result<Vec<(String, Part)>, PluginError> {
         }
         parts.push((body.to_string(), part));
     }
-    control::progress(1.0, "Writing the file");
-    Ok(parts)
+    control::progress(1.0, "Writing the SVG");
+    Ok(svg::write(&parts, gap, anchor))
 }
 
 impl Guest for Exporter {
     fn export_file(slot: String, options: String) -> Result<Vec<u8>, PluginError> {
+        if slot != "svg" {
+            return Err(invalid("slot", format!("there is no export {slot}")));
+        }
         let options = if options.trim().is_empty() { "{}" } else { &options };
         let options: Value = serde_json::from_str(options).map_err(|e| invalid("options", e))?;
-        let gap = number(&options, "gap", 10.0, 0.0)?;
-        // The two packages hold the same component and differ in their manifests.
-        let text = match slot.as_str() {
-            "svg" => {
-                let anchor = anchor(&options)?;
-                svg::write(&parts(&options)?, gap, anchor)
-            }
-            "dxf" => {
-                let layers = layers(&options)?;
-                dxf::write(&parts(&options)?, gap, &layers)
-            }
-            _ => return Err(invalid("slot", format!("there is no export {slot}"))),
-        };
-        Ok(text.into_bytes())
+        export(&options).map(String::into_bytes)
     }
 }
 
